@@ -14,6 +14,47 @@ describe('URLStore public navigation contract', () => {
     document.body.innerHTML = '<div id="liveRegion" aria-live="polite"></div>'
   })
 
+  it('decodes route parameters and matches non-ASCII static segments', async () => {
+    const router = new URLStore()
+    router.registerRoute('users/:name').registerRoute('café/:id')
+    await router.initialize()
+
+    router.navigate({ path: 'users/John Doe', params: { q: 'John Doe' } })
+    await settleNavigation()
+    expect(router.getState().hashPaths).toEqual(['users', 'John Doe'])
+    expect(router.getState().routeParams).toEqual({ name: 'John Doe' })
+
+    router.navigate({ path: 'café/42', fullReplace: true })
+    await settleNavigation()
+    expect(router.getActiveRoute().pattern).toBe('café/:id')
+    expect(router.getState().routeParams).toEqual({ id: '42' })
+  })
+
+  it('keeps escaped delimiters inside one segment across updates and cancellation', async () => {
+    window.history.replaceState(null, '', '#files/a%2Fb%3Fc%23d%2520')
+    const router = new URLStore()
+    router.registerRoute('files/:name').registerRoute('other')
+    await router.initialize()
+    expect(router.getState().routeParams).toEqual({ name: 'a/b?c#d%20' })
+
+    router.navigate({ params: { page: '2' } })
+    await settleNavigation()
+    expect(window.location.hash).toBe('#files/a%2Fb%3Fc%23d%2520?page=2')
+
+    router.beforeNavigate(() => false)
+    router.navigate({ path: 'other' })
+    await settleNavigation()
+    expect(window.location.hash).toBe('#files/a%2Fb%3Fc%23d%2520?page=2')
+  })
+
+  it('keeps malformed escapes literal without skipping other segments', async () => {
+    window.history.replaceState(null, '', '#caf%C3%A9/50%')
+    const router = new URLStore()
+    router.registerRoute('café/:id')
+    await router.initialize()
+    expect(router.getState().hashPaths).toEqual(['café', '50%'])
+  })
+
   it('cancels navigation only when a beforeNavigate hook returns false', async () => {
     const router = new URLStore()
     router.registerRoute('home').registerRoute('admin')
