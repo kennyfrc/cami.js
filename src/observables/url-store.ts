@@ -81,6 +81,15 @@ interface URLStoreOptions {
 type NavigationHook = (context: NavigationHookContext) => Promise<boolean | void> | boolean | void
 type ResourceLoader = (context: ResourceLoaderContext) => Promise<void> | void
 
+function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment)
+  } catch {
+    // A malformed escape should not prevent the rest of the route from matching.
+    return segment
+  }
+}
+
 /**
  * Enhanced URLStore with resource-aware routing
  * Solves race conditions by defining route dependencies and loading resources before navigation completes
@@ -228,7 +237,7 @@ class URLStore extends Observable<URLState> {
     const hash = window.location.hash.slice(1)
     const [hashPathAndParams, hashParamsString] = hash.split('#')
     const [hashPath, queryString] = hashPathAndParams.split('?')
-    const hashPaths = hashPath.split('/').filter(Boolean)
+    const hashPaths = hashPath.split('/').filter(Boolean).map(decodePathSegment)
 
     const params: Record<string, string> = {}
     const hashParams: Record<string, string> = {}
@@ -292,7 +301,7 @@ class URLStore extends Observable<URLState> {
   }
 
   private __hashForState(state: URLState): string {
-    let hash = '#' + state.hashPaths.join('/')
+    let hash = '#' + state.hashPaths.map(encodeURIComponent).join('/')
     const params = new URLSearchParams(state.params).toString()
     const hashParams = new URLSearchParams(state.hashParams).toString()
     if (params) hash += '?' + params
@@ -529,7 +538,10 @@ class URLStore extends Observable<URLState> {
 
     // Preserve existing hashPaths if path not provided
     const currentState = this.getState()
-    const hashPaths = path !== undefined ? path.split('/').filter(Boolean) : currentState.hashPaths
+    const hashPaths =
+      path !== undefined
+        ? path.split('/').filter(Boolean)
+        : currentState.hashPaths.map(encodeURIComponent)
 
     newHash += hashPaths.join('/')
 
@@ -542,7 +554,7 @@ class URLStore extends Observable<URLState> {
         hashSearchParams.set(key, value)
       )
     } else {
-      const targetRoute = this.__findMatchingRoute(hashPaths)
+      const targetRoute = this.__findMatchingRoute(hashPaths.map(decodePathSegment))
       if (targetRoute) {
         Object.entries(targetRoute.params).forEach(([key, config]) => {
           const currentValue = currentState.params[key]
